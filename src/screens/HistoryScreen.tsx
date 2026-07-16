@@ -1,0 +1,217 @@
+import React, { useState, useEffect, useContext } from 'react';
+import { View, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import { Text, Card, ActivityIndicator, Banner, Button, useTheme } from 'react-native-paper';
+import { getClinicalHistory } from '../services/firebaseService';
+import { loadSettings, PracticeSettings } from '../services/settingsService';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import { ThemeContext } from '../contexts/ThemeContext';
+import AnimatedListItem from '../components/common/AnimatedListItem';
+
+export default function HistoryScreen() {
+  const [history, setHistory] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [settings, setSettings] = useState<PracticeSettings | null>(null);
+
+  const theme = useTheme();
+  const { isDark } = useContext(ThemeContext);
+
+  const fetchHistory = async () => {
+    setErrorMsg(null);
+    try {
+      const [historyResponse, practiceSettings] = await Promise.all([
+        getClinicalHistory(),
+        loadSettings(),
+      ]);
+      setHistory(historyResponse.records);
+      setSettings(practiceSettings);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to load history.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchHistory();
+  }, []);
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    fetchHistory();
+  };
+
+  const shareAsPDF = async (record: any) => {
+    try {
+      const dateStr = new Date(record.createdAt?.toDate?.() || Date.now()).toLocaleString();
+      const s = settings;
+      const practiceName = s?.practiceName || 'Medical Practice Assistant';
+      const doctorName = s?.doctorName || '';
+      const practiceAddress = s?.practiceAddress || '';
+      const contactNumber = s?.contactNumber || '';
+      const regNumber = s?.registrationNumber || '';
+      
+      const htmlContent = `
+        <html>
+          <head>
+            <style>
+              body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; padding: 40px; color: #333; }
+              .header { border-bottom: 3px solid #0A5C36; padding-bottom: 15px; margin-bottom: 25px; }
+              .header h1 { color: #0A5C36; margin: 0 0 5px 0; font-size: 24px; }
+              .header-details { color: #555; font-size: 13px; line-height: 1.6; }
+              h2 { color: #1ABC9C; margin-top: 30px; font-size: 18px; }
+              .section { margin-bottom: 25px; }
+              .tag { background: #E0F2F1; color: #0A5C36; padding: 5px 10px; border-radius: 12px; display: inline-block; margin: 5px; font-weight: bold; font-size: 13px; }
+              .meta { background: #f9f9f9; border-left: 4px solid #0A5C36; padding: 12px 16px; margin-bottom: 25px; }
+              .meta p { margin: 3px 0; font-size: 14px; }
+              .footer { margin-top: 50px; font-size: 11px; color: #888; text-align: center; border-top: 1px solid #ddd; padding-top: 15px; }
+              .note-text { white-space: pre-wrap; line-height: 1.7; font-size: 14px; }
+            </style>
+          </head>
+          <body>
+            <div class="header">
+              <h1>${practiceName}</h1>
+              <div class="header-details">
+                ${doctorName ? `<strong>${doctorName}</strong>${regNumber ? ` • Reg: ${regNumber}` : ''}<br/>` : ''}
+                ${practiceAddress ? `${practiceAddress}<br/>` : ''}
+                ${contactNumber ? `Tel: ${contactNumber}` : ''}
+              </div>
+            </div>
+
+            <div class="meta">
+              <p><strong>Date:</strong> ${dateStr}</p>
+              <p><strong>Patient ID:</strong> ${record.patientId || 'Anonymous'}</p>
+            </div>
+            
+            <div class="section">
+              <h2>Clinical Note (SOAP)</h2>
+              <div class="note-text">${record.clinical_note?.replace(/\n/g, '<br/>') || 'No note available.'}</div>
+            </div>
+
+            <div class="section">
+              <h2>Diagnoses (ICD-11)</h2>
+              ${record.coding?.diagnoses?.map((d: any) => `<div class="tag">${d.icd11_code}: ${d.term}</div>`).join('') || '<p>None</p>'}
+            </div>
+
+            <div class="section">
+              <h2>Procedures (CPT)</h2>
+              ${record.coding?.procedures?.map((p: any) => `<div class="tag">${p.cpt_code}: ${p.term}</div>`).join('') || '<p>None</p>'}
+            </div>
+
+            <div class="section">
+              <h2>Billing Suggestions</h2>
+              <ul>
+                ${record.billing?.billable_items?.map((b: any) => `<li><strong>${b.code}</strong>: ${b.description} (${b.tariff})</li>`).join('') || '<li>None</li>'}
+              </ul>
+            </div>
+
+            <div class="footer">
+              Generated by ${practiceName} • AI-Assisted Clinical Documentation
+            </div>
+          </body>
+        </html>
+      `;
+
+      const { uri } = await Print.printToFileAsync({ html: htmlContent });
+      await Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf' });
+    } catch (error) {
+      console.error("PDF Export Error:", error);
+      setErrorMsg("Failed to generate PDF.");
+    }
+  };
+
+  if (loading) {
+    return (
+      <View style={[styles.center, { backgroundColor: theme.colors.background }]}>
+        <ActivityIndicator size="large" color={theme.colors.primary} />
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView 
+      style={[styles.container, { backgroundColor: theme.colors.background }]}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+    >
+      <Banner
+        visible={!!errorMsg}
+        actions={[{ label: 'Dismiss', onPress: () => setErrorMsg(null) }]}
+        icon="alert"
+      >
+        {errorMsg}
+      </Banner>
+
+      {history.length === 0 && !errorMsg ? (
+        <View style={styles.center}>
+          <Text variant="bodyLarge" style={{ color: theme.colors.onSurfaceVariant }}>
+            No clinical records found.
+          </Text>
+        </View>
+      ) : (
+        history.map((record, index) => (
+          <AnimatedListItem key={record.id} index={index}>
+            <Card style={[styles.card, { backgroundColor: theme.colors.elevation.level1 }]}>
+            <Card.Title 
+              title="Clinical Note" 
+              subtitle={new Date(record.createdAt?.toDate?.() || Date.now()).toLocaleString()} 
+            />
+            <Card.Content>
+              <Text variant="bodyMedium" numberOfLines={3} ellipsizeMode="tail">
+                {record.clinical_note || "No note generated."}
+              </Text>
+              
+              <View style={styles.tagContainer}>
+                {record.coding?.diagnoses?.map((d: any, i: number) => (
+                  <View key={i} style={[styles.tag, { backgroundColor: theme.colors.secondaryContainer }]}>
+                    <Text style={[styles.tagText, { color: theme.colors.onSecondaryContainer }]}>{d.icd11_code}</Text>
+                  </View>
+                ))}
+              </View>
+            </Card.Content>
+            <Card.Actions>
+              <Button icon="file-pdf-box" onPress={() => shareAsPDF(record)}>
+                Export PDF
+              </Button>
+            </Card.Actions>
+            </Card>
+          </AnimatedListItem>
+        ))
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    padding: 10,
+  },
+  center: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 50,
+  },
+  card: {
+    marginBottom: 15,
+  },
+  tagContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: 10,
+  },
+  tag: {
+    borderRadius: 15,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginRight: 5,
+    marginBottom: 5,
+  },
+  tagText: {
+    fontSize: 12,
+    fontWeight: 'bold',
+  }
+});
