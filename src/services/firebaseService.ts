@@ -72,7 +72,7 @@ export async function getPatientByName(patientName: string): Promise<Patient | n
   try {
     if (!auth.currentUser) throw new Error("Must be logged in.");
     
-    const patientsRef = collection(db, 'patients');
+    const patientsRef = collection(db, 'practitioner_patients');
     const q = query(
       patientsRef, 
       where('userId', '==', auth.currentUser.uid),
@@ -104,7 +104,7 @@ export async function getOrCreatePatient(patientName: string): Promise<Patient> 
     }
     
     // Create new patient
-    const patientsRef = collection(db, 'patients');
+    const patientsRef = collection(db, 'practitioner_patients');
     const newDocRef = await addDoc(patientsRef, {
       name: patientName,
       userId: auth.currentUser.uid,
@@ -122,7 +122,7 @@ export async function getPatients(pageSize = 20, lastDoc?: any) {
   try {
     if (!auth.currentUser) throw new Error("Must be logged in.");
     
-    const patientsRef = collection(db, 'patients');
+    const patientsRef = collection(db, 'practitioner_patients');
     const q = query(patientsRef, where('userId', '==', auth.currentUser.uid), limit(pageSize));
     const snapshot = await getDocs(q);
     
@@ -148,7 +148,7 @@ export async function getClinicalHistory(pageSize = 20, lastDoc?: any, patientId
   try {
     if (!auth.currentUser) throw new Error("Must be logged in.");
     
-    const notesRef = collection(db, 'clinical_notes');
+    const notesRef = collection(db, 'practitioner_clinical_notes');
     let q;
     
     if (patientId) {
@@ -200,7 +200,7 @@ export async function saveClinicalDocument(clinicalData: any, originalInput: str
     
     const sanitizedData = JSON.parse(JSON.stringify(clinicalData));
     
-    const notesRef = collection(db, 'clinical_notes');
+    const notesRef = collection(db, 'practitioner_clinical_notes');
     
     const newDocRef = await addDoc(notesRef, {
       ...sanitizedData,
@@ -257,7 +257,7 @@ export async function getAppointments(startDate?: Date, endDate?: Date): Promise
   try {
     if (!auth.currentUser) throw new Error("Must be logged in.");
 
-    const aptsRef = collection(db, 'appointments');
+    const aptsRef = collection(db, 'practitioner_appointments');
     let q = query(aptsRef, where('userId', '==', auth.currentUser.uid));
     
     // For simplicity right now, we can fetch all for the user and filter locally 
@@ -295,7 +295,7 @@ export async function scheduleAppointment(appointmentData: Omit<Appointment, 'id
   try {
     if (!auth.currentUser) throw new Error("Must be logged in.");
     
-    const aptsRef = collection(db, 'appointments');
+    const aptsRef = collection(db, 'practitioner_appointments');
     const newDocRef = await addDoc(aptsRef, {
       ...appointmentData,
       userId: auth.currentUser.uid,
@@ -311,7 +311,7 @@ export async function scheduleAppointment(appointmentData: Omit<Appointment, 'id
 export async function updateAppointmentStatus(appointmentId: string, status: 'Scheduled' | 'Completed' | 'Cancelled'): Promise<void> {
   try {
     if (!auth.currentUser) throw new Error("Must be logged in.");
-    const docRef = doc(db, 'appointments', appointmentId);
+    const docRef = doc(db, 'practitioner_appointments', appointmentId);
     await setDoc(docRef, { status }, { merge: true });
   } catch (error) {
     console.error("Update Appointment Status Error:", error);
